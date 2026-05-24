@@ -1,0 +1,176 @@
+// ========================= src/redux/features/products/productsApi.js =========================
+import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import { getBaseUrl } from "../../../utils/baseURL";
+
+const productsApi = createApi({
+  reducerPath: "productsApi",
+  baseQuery: fetchBaseQuery({
+    baseUrl: `${getBaseUrl()}/api/products`,
+    credentials: "include",
+  }),
+  tagTypes: ["Product", "ProductList"],
+  endpoints: (builder) => ({
+    // جلب جميع المنتجات مع إمكانية التصفية والترتيب
+    fetchAllProducts: builder.query({
+      query: ({
+        category,
+        gender,
+        minPrice,
+        maxPrice,
+        search,
+        sort = "createdAt:desc",
+        page = 1,
+        limit = 10,
+      }) => {
+        const params = {
+          page: page.toString(),
+          limit: limit.toString(),
+          sort,
+        };
+
+        if (category && category !== "الكل") params.category = category;
+        if (gender) params.gender = gender;
+        if (minPrice) params.minPrice = minPrice;
+        if (maxPrice) params.maxPrice = maxPrice;
+        if (search) params.search = search;
+
+        const queryParams = new URLSearchParams(params).toString();
+        return `/?${queryParams}`;
+      },
+      transformResponse: (response) => ({
+        products: response.products.map((p) => ({
+          ...p,
+          weight: p.weight || "",
+        })),
+        totalPages: response.totalPages,
+        totalProducts: response.totalProducts,
+      }),
+      providesTags: (result) =>
+        result
+          ? [
+              ...result.products.map(({ _id }) => ({ type: "Product", id: _id })),
+              "ProductList",
+            ]
+          : ["ProductList"],
+    }),
+
+    // جلب المنتج حسب ID
+    fetchProductById: builder.query({
+      query: (id) => `/product/${id}`,
+      transformResponse: (response) => {
+        if (!response?.product) {
+          throw new Error("المنتج غير موجود");
+        }
+
+        const { product } = response;
+
+        // نحافظ على الحقول الأساسية ونضمن وجود مصفوفة الصور
+        // نضيف regularPrice (إن وجد) لكن العرض يعتمد على price/oldPrice
+        return {
+          _id: product._id,
+          name: product.name,
+          category: product.category,
+          size: product.size || "",
+          price: product.price,                // السعر الحالي
+          oldPrice: product.oldPrice || "",    // السعر القديم لعرض الخصم
+          regularPrice: product.regularPrice || product.price || "", // للاستخدام المستقبلي إن لزم
+          description: product.description,
+          image: Array.isArray(product.image) ? product.image : [product.image],
+          author: product.author,
+          weight: product.weight || "",
+        };
+      },
+      providesTags: (result, error, id) => [{ type: "Product", id }],
+    }),
+
+    // جلب المنتجات المرتبطة
+    fetchRelatedProducts: builder.query({
+      query: (id) => `/related/${id}`,
+      providesTags: (result, error, id) => [
+        { type: "Product", id },
+        "ProductList",
+      ],
+    }),
+
+    // إضافة منتج جديد
+    addProduct: builder.mutation({
+      query: (newProduct) => ({
+        url: "/create-product",
+        method: "POST",
+        body: newProduct,
+      }),
+      invalidatesTags: ["ProductList"],
+    }),
+
+    // تحديث المنتج
+    updateProduct: builder.mutation({
+      query: ({ id, body }) => ({
+        url: `/update-product/${id}`,
+        method: "PATCH",
+        body,
+        credentials: "include",
+      }),
+      invalidatesTags: (result, error, { id }) => [
+        { type: "Product", id },
+        "ProductList",
+      ],
+    }),
+
+    // حذف المنتج
+    deleteProduct: builder.mutation({
+      query: (id) => ({
+        url: `/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: (result, error, id) => [
+        { type: "Product", id },
+        "ProductList",
+      ],
+    }),
+
+    // بحث عن المنتجات
+    searchProducts: builder.query({
+      query: (searchTerm) => `/search?q=${searchTerm}`,
+      transformResponse: (response) => {
+        return response.map((product) => ({
+          ...product,
+          price:
+            product.category === "حناء بودر"
+              ? product.price
+              : product.regularPrice,
+          images: Array.isArray(product.image) ? product.image : [product.image],
+          weight: product.weight || "",
+        }));
+      },
+      providesTags: (result) =>
+        result
+          ? [
+              ...result.map(({ _id }) => ({ type: "Product", id: _id })),
+              "ProductList",
+            ]
+          : ["ProductList"],
+    }),
+
+    // جلب المنتجات الأكثر مبيعاً
+    fetchBestSellingProducts: builder.query({
+      query: (limit = 4) => `/best-selling?limit=${limit}`,
+      providesTags: ["ProductList"],
+    }),
+  }),
+});
+
+export const {
+  useFetchAllProductsQuery,
+  useLazyFetchAllProductsQuery,
+  useFetchProductByIdQuery,
+  useLazyFetchProductByIdQuery,
+  useAddProductMutation,
+  useUpdateProductMutation,
+  useDeleteProductMutation,
+  useFetchRelatedProductsQuery,
+  useSearchProductsQuery,
+  useLazySearchProductsQuery,
+  useFetchBestSellingProductsQuery,
+} = productsApi;
+
+export default productsApi;
